@@ -25,7 +25,49 @@ function time(v){return new Date(v).toLocaleTimeString('id-ID',{hour:'2-digit',m
 function showError(t){$('loginError').textContent=t}
 function init(){if(!configured){showError('Konfigurasi belum diisi. Buka public/config.js dan masukkan URL, publishable/anon key, serta Team ID Supabase.');return}sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);sb.auth.getSession().then(({data})=>{if(data.session)enter(data.session.user)})}
 $('loginForm').onsubmit=async e=>{e.preventDefault();if(!sb){init();if(!sb)return}showError('');const {data,error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error){showError(error.message);return}enter(data.user)};
-async function enter(user){me=user;$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');$('adminEmail').textContent=user.email||'';const {data:member}=await sb.from('team_members').select('display_name,role,team_id').eq('id',user.id).maybeSingle();if(!member||member.team_id!==cfg.TEAM_ID){await sb.auth.signOut();$('dashboard').classList.add('hidden');$('login').classList.remove('hidden');showError('Akun ini belum terdaftar sebagai anggota tim DEMIRE. Minta owner menambahkannya.');return}$('adminName').textContent=member.display_name||member.role;await loadConversations();listChannel=sb.channel('admin-conversations').on('postgres_changes',{event:'*',schema:'public',table:'conversations',filter:'team_id=eq.'+cfg.TEAM_ID},loadConversations).subscribe()}
+
+async function enter(user) {
+  me = user;
+
+  const { data: member, error } = await sb
+    .from('team_members')
+    .select('display_name, role, team_id')
+    .eq('user_id', user.id)
+    .eq('team_id', cfg.TEAM_ID)
+    .maybeSingle();
+
+  if (error) {
+    console.error('Membership check error:', error);
+    showError('Gagal memeriksa keanggotaan: ' + error.message);
+    return;
+  }
+
+  if (!member) {
+    await sb.auth.signOut();
+    showError('Akun ini belum terdaftar sebagai anggota tim DEMIRE.');
+    return;
+  }
+
+  $('login').classList.add('hidden');
+  $('dashboard').classList.remove('hidden');
+  $('adminEmail').textContent = user.email || '';
+  $('adminName').textContent = member.display_name || member.role;
+
+  await loadConversations();
+
+  listChannel = sb.channel('admin-conversations')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'conversations',
+        filter: 'team_id=eq.' + cfg.TEAM_ID
+      },
+      loadConversations
+    )
+    .subscribe();
+}
 $('logout').onclick=async()=>{if(listChannel)await sb.removeChannel(listChannel);if(messageChannel)await sb.removeChannel(messageChannel);await sb.auth.signOut();location.reload()};
 async function loadConversations(){const {data,error}=await sb.from('conversations').select('id,status,last_message_at,visitors(display_name)').eq('team_id',cfg.TEAM_ID).neq('status','closed').order('last_message_at',{ascending:false});if(error){console.error(error);return}conversations=data||[];renderList();if(selected&&!conversations.some(c=>c.id===selected.id)){selected=null;renderMessages()}}
 function renderList(){const q=$('search').value.toLowerCase();$('conversationList').innerHTML='';conversations.filter(c=>(c.visitors?.display_name||'Pengunjung').toLowerCase().includes(q)).forEach(c=>{const el=document.createElement('div');el.className='item'+(selected?.id===c.id?' active':'');const av=document.createElement('div');av.className='avatar';av.textContent='G';const m=document.createElement('div');m.className='meta';const b=document.createElement('b');b.textContent=c.visitors?.display_name||'Pengunjung';const p=document.createElement('p');p.textContent=c.status==='pending'?'Menunggu balasan':'Percakapan aktif';m.append(b,p);const t=document.createElement('div');t.className='stamp';t.textContent=time(c.last_message_at);el.append(av,m,t);el.onclick=()=>selectConversation(c);$('conversationList').append(el)})}
