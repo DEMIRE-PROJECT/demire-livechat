@@ -51,7 +51,7 @@ async function enter(user) {
   $('login').classList.add('hidden');
   $('dashboard').classList.remove('hidden');
   $('adminEmail').textContent = user.email || '';
-  $('adminName').textContent = member.display_name || member.role;
+  $('adminName').textContent = member.role;
 
   await loadConversations();
 
